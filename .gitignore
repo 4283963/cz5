@@ -33,3 +33,24 @@ bin/
 obj/
 __pycache__/
 *.pyc
+
+# Go 相关
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+go.sum
+backend/grain-dryer-server
+
+# 环境变量
+.env
+!.env.example
+
+# 编辑器
+.idea/
+.vscode/
+*.swp
+*.swo

@@ -141,6 +141,21 @@
             </el-form-item>
           </el-col>
           <el-col :span="12">
+            <el-form-item label="所属地区">
+              <div class="location-display">
+                <el-tag v-if="selectedDryerLocation" :type="getLocationType(selectedDryerLocation)" effect="dark">
+                  {{ selectedDryerLocation }}
+                </el-tag>
+                <span v-else class="text-gray">请先选择烘干机</span>
+                <span v-if="selectedDryerLocation" class="location-desc">
+                  {{ getLocationParamDesc(selectedDryerLocation) }}
+                </span>
+              </div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="12">
             <el-form-item label="作业日期" prop="operation_date">
               <el-date-picker
                 v-model="form.operation_date"
@@ -244,6 +259,12 @@
         <el-alert v-if="showPreview" type="info" :closable="false" class="preview-alert">
           <template #title>
             <div class="preview-content">
+              <span>
+                计算地区：
+                <el-tag :type="getLocationType(selectedDryerLocation)" size="small" effect="dark">
+                  {{ selectedDryerLocation }}
+                </el-tag>
+              </span>
               <span>预计品质系数：<b>{{ previewResult.quality_factor.toFixed(2) }}</b></span>
               <span>预计能耗等级：
                 <el-tag
@@ -315,8 +336,58 @@ const rules: FormRules = {
   power_consumption: [{ required: true, message: '请输入耗电量', trigger: 'blur' }]
 }
 
+const locationParams: Record<string, {
+  QualityFactorBoost: number
+  MoistureDiffWeight: number
+  EnergyWeight: number
+  HourPenalty: number
+  GradeThresholdBoost: number
+  Description: string
+}> = {
+  '南昌': {
+    QualityFactorBoost: 1.15,
+    MoistureDiffWeight: 1.0,
+    EnergyWeight: 0.9,
+    HourPenalty: 0.95,
+    GradeThresholdBoost: 5.0,
+    Description: '南方湿润气候，高温高湿，烘干难度大，品质系数×1.15，能耗门槛放宽5分'
+  },
+  '青岛': {
+    QualityFactorBoost: 1.0,
+    MoistureDiffWeight: 1.1,
+    EnergyWeight: 1.0,
+    HourPenalty: 1.0,
+    GradeThresholdBoost: 0.0,
+    Description: '北方沿海气候，干燥凉爽，采用标准参数计算'
+  }
+}
+
+const getLocationParams = (location: string) => {
+  for (const key of Object.keys(locationParams)) {
+    if (location.includes(key)) return locationParams[key]
+  }
+  return {
+    QualityFactorBoost: 1.0,
+    MoistureDiffWeight: 1.0,
+    EnergyWeight: 1.0,
+    HourPenalty: 1.0,
+    GradeThresholdBoost: 0.0,
+    Description: '标准参数'
+  }
+}
+
+const getLocationParamDesc = (location: string) => {
+  return getLocationParams(location).Description
+}
+
+const selectedDryerLocation = computed(() => {
+  const dryer = dryers.value.find(d => d.id === form.dryer_id)
+  return dryer?.location || ''
+})
+
 const showPreview = computed(() => {
-  return form.input_weight > 0 && form.drying_hours > 0 &&
+  return form.dryer_id > 0 &&
+         form.input_weight > 0 && form.drying_hours > 0 &&
          form.initial_moisture > 0 && form.final_moisture > 0 &&
          form.power_consumption >= 0 &&
          (form.initial_moisture - form.final_moisture) > 0
@@ -328,18 +399,21 @@ const previewResult = computed(() => {
     return { quality_factor: 0, energy_grade: '-' }
   }
 
+  const params = getLocationParams(selectedDryerLocation.value)
+
   const moistureDiff = form.initial_moisture - form.final_moisture
   if (moistureDiff <= 0) {
     return { quality_factor: 0, energy_grade: '-' }
   }
 
-  const moistureRemoval = form.input_weight * moistureDiff / 100
+  const weightedMoistureDiff = moistureDiff * params.MoistureDiffWeight
+  const moistureRemoval = form.input_weight * weightedMoistureDiff / 100
   const safePower = form.power_consumption <= 0 ? 0.01 : form.power_consumption
-  const energyEfficiency = moistureRemoval / safePower
+  const energyEfficiency = moistureRemoval / (safePower * params.EnergyWeight)
   const safeInputWeight = form.input_weight < 0.0001 ? 0.0001 : form.input_weight
-  const weightedHours = form.drying_hours / safeInputWeight
+  const weightedHours = (form.drying_hours * params.HourPenalty) / safeInputWeight
 
-  let qualityFactor = (moistureDiff * energyEfficiency * 10) / (weightedHours + 0.1)
+  let qualityFactor = (weightedMoistureDiff * energyEfficiency * 10 * params.QualityFactorBoost) / (weightedHours + 0.1)
   if (!isFinite(qualityFactor) || isNaN(qualityFactor)) {
     qualityFactor = 0
   }
@@ -351,11 +425,11 @@ const previewResult = computed(() => {
   }
   const score = qualityFactor - energyPerTon * 2
   let energyGrade = 'E'
-  if (score >= 85) energyGrade = 'A+'
-  else if (score >= 75) energyGrade = 'A'
-  else if (score >= 65) energyGrade = 'B'
-  else if (score >= 55) energyGrade = 'C'
-  else if (score >= 45) energyGrade = 'D'
+  if (score >= 85 - params.GradeThresholdBoost) energyGrade = 'A+'
+  else if (score >= 75 - params.GradeThresholdBoost) energyGrade = 'A'
+  else if (score >= 65 - params.GradeThresholdBoost) energyGrade = 'B'
+  else if (score >= 55 - params.GradeThresholdBoost) energyGrade = 'C'
+  else if (score >= 45 - params.GradeThresholdBoost) energyGrade = 'D'
   return { quality_factor: qualityFactor, energy_grade: energyGrade }
 })
 
@@ -537,5 +611,22 @@ onMounted(() => {
 .preview-content b {
   color: #2563eb;
   font-size: 16px;
+}
+
+.location-display {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.location-desc {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.text-gray {
+  color: #94a3b8;
+  font-size: 13px;
 }
 </style>

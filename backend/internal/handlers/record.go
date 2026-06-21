@@ -110,17 +110,26 @@ func CreateRecord(c *gin.Context) {
 		return
 	}
 
+	location := ""
+	err := database.DB.QueryRow(`SELECT location FROM dryers WHERE id = $1`, r.DryerID).Scan(&location)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "烘干机不存在"})
+		return
+	}
+
 	result := utils.CalculateQualityAndEnergy(
 		r.InitialMoisture,
 		r.FinalMoisture,
 		r.PowerConsumption,
 		r.InputWeight,
 		r.DryingHours,
+		location,
 	)
 	r.QualityFactor = result.QualityFactor
 	r.EnergyGrade = result.EnergyGrade
+	r.DryerLocation = location
 
-	err := database.DB.QueryRow(`
+	err = database.DB.QueryRow(`
 		INSERT INTO operation_records (
 			dryer_id, operation_date, grain_type, input_weight, drying_hours,
 			initial_moisture, final_moisture, power_consumption, quality_factor,
@@ -153,15 +162,24 @@ func UpdateRecord(c *gin.Context) {
 		return
 	}
 
+	location := ""
+	err = database.DB.QueryRow(`SELECT location FROM dryers WHERE id = $1`, r.DryerID).Scan(&location)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "烘干机不存在"})
+		return
+	}
+
 	result := utils.CalculateQualityAndEnergy(
 		r.InitialMoisture,
 		r.FinalMoisture,
 		r.PowerConsumption,
 		r.InputWeight,
 		r.DryingHours,
+		location,
 	)
 	r.QualityFactor = result.QualityFactor
 	r.EnergyGrade = result.EnergyGrade
+	r.DryerLocation = location
 
 	res, err := database.DB.Exec(`
 		UPDATE operation_records SET

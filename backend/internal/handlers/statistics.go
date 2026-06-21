@@ -86,7 +86,7 @@ func GetStatistics(c *gin.Context) {
 			s.EnergyPerTon = utils.RoundFloat(s.TotalPower/s.TotalWeight, 2)
 		}
 
-		s.AvgEnergyGrade = calculateOverallGrade(s.AvgQualityFactor, s.EnergyPerTon)
+		s.AvgEnergyGrade = calculateOverallGrade(s.AvgQualityFactor, s.EnergyPerTon, s.DryerLocation)
 
 		stats = append(stats, s)
 	}
@@ -143,12 +143,12 @@ func GetSummary(c *gin.Context) {
 		"total_power":       utils.RoundFloat(totalPower, 2),
 		"avg_quality":       utils.RoundFloat(avgQuality, 2),
 		"energy_per_ton":    0.0,
-		"avg_energy_grade":  calculateOverallGrade(avgQuality, 0),
+		"avg_energy_grade":  calculateOverallGrade(avgQuality, 0, ""),
 	}
 
 	if totalWeight > 0 {
 		summary["energy_per_ton"] = utils.RoundFloat(totalPower/totalWeight, 2)
-		summary["avg_energy_grade"] = calculateOverallGrade(avgQuality, totalPower/totalWeight)
+		summary["avg_energy_grade"] = calculateOverallGrade(avgQuality, totalPower/totalWeight, "")
 	}
 
 	c.JSON(http.StatusOK, summary)
@@ -158,22 +158,23 @@ func argIndexStr(i int) string {
 	return strconv.Itoa(i)
 }
 
-func calculateOverallGrade(qualityFactor, energyPerTon float64) string {
+func calculateOverallGrade(qualityFactor, energyPerTon float64, location string) string {
 	if math.IsNaN(qualityFactor) || qualityFactor <= 0 {
 		return "-"
 	}
+	params := utils.GetLocationParams(location)
 	score := qualityFactor - energyPerTon*2
 
 	switch {
-	case score >= 85:
+	case score >= 85-params.GradeThresholdBoost:
 		return "A+"
-	case score >= 75:
+	case score >= 75-params.GradeThresholdBoost:
 		return "A"
-	case score >= 65:
+	case score >= 65-params.GradeThresholdBoost:
 		return "B"
-	case score >= 55:
+	case score >= 55-params.GradeThresholdBoost:
 		return "C"
-	case score >= 45:
+	case score >= 45-params.GradeThresholdBoost:
 		return "D"
 	default:
 		return "E"

@@ -318,19 +318,37 @@ const rules: FormRules = {
 const showPreview = computed(() => {
   return form.input_weight > 0 && form.drying_hours > 0 &&
          form.initial_moisture > 0 && form.final_moisture > 0 &&
-         form.power_consumption >= 0
+         form.power_consumption >= 0 &&
+         (form.initial_moisture - form.final_moisture) > 0
 })
 
 const previewResult = computed(() => {
+  if (form.input_weight <= 0 || form.drying_hours <= 0 ||
+      form.initial_moisture <= 0 || form.final_moisture <= 0) {
+    return { quality_factor: 0, energy_grade: '-' }
+  }
+
   const moistureDiff = form.initial_moisture - form.final_moisture
-  const safeDiff = moistureDiff <= 0 ? 0.1 : moistureDiff
-  const moistureRemoval = form.input_weight * safeDiff / 100
+  if (moistureDiff <= 0) {
+    return { quality_factor: 0, energy_grade: '-' }
+  }
+
+  const moistureRemoval = form.input_weight * moistureDiff / 100
   const safePower = form.power_consumption <= 0 ? 0.01 : form.power_consumption
   const energyEfficiency = moistureRemoval / safePower
-  const weightedHours = form.drying_hours / form.input_weight
-  let qualityFactor = (safeDiff * energyEfficiency * 10) / (weightedHours + 0.1)
+  const safeInputWeight = form.input_weight < 0.0001 ? 0.0001 : form.input_weight
+  const weightedHours = form.drying_hours / safeInputWeight
+
+  let qualityFactor = (moistureDiff * energyEfficiency * 10) / (weightedHours + 0.1)
+  if (!isFinite(qualityFactor) || isNaN(qualityFactor)) {
+    qualityFactor = 0
+  }
   qualityFactor = Math.min(100, Math.max(0, qualityFactor))
-  const energyPerTon = form.power_consumption / form.input_weight
+
+  let energyPerTon = form.power_consumption / safeInputWeight
+  if (!isFinite(energyPerTon) || isNaN(energyPerTon)) {
+    energyPerTon = 0
+  }
   const score = qualityFactor - energyPerTon * 2
   let energyGrade = 'E'
   if (score >= 85) energyGrade = 'A+'

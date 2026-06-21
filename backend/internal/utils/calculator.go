@@ -10,21 +10,42 @@ type CalculationResult struct {
 }
 
 func CalculateQualityAndEnergy(initialMoisture, finalMoisture, powerConsumption, inputWeight, dryingHours float64) CalculationResult {
+	if inputWeight <= 0 || dryingHours <= 0 || initialMoisture <= 0 || finalMoisture <= 0 {
+		return CalculationResult{
+			QualityFactor: 0,
+			EnergyGrade:   "-",
+		}
+	}
+
 	moistureDiff := initialMoisture - finalMoisture
 	if moistureDiff <= 0 {
-		moistureDiff = 0.1
+		return CalculationResult{
+			QualityFactor: 0,
+			EnergyGrade:   "-",
+		}
 	}
 
 	moistureRemoval := inputWeight * moistureDiff / 100
 
-	energyEfficiency := moistureRemoval / powerConsumption
-	if powerConsumption <= 0 {
+	var energyEfficiency float64
+	if powerConsumption > 0 {
+		energyEfficiency = moistureRemoval / powerConsumption
+	} else {
 		energyEfficiency = moistureRemoval / 0.01
 	}
 
-	weightedHours := dryingHours / inputWeight
+	safeInputWeight := inputWeight
+	if safeInputWeight < 0.0001 {
+		safeInputWeight = 0.0001
+	}
+	weightedHours := dryingHours / safeInputWeight
 
 	qualityFactor := (moistureDiff * energyEfficiency * 10) / (weightedHours + 0.1)
+
+	if math.IsNaN(qualityFactor) || math.IsInf(qualityFactor, 0) {
+		qualityFactor = 0
+	}
+
 	qualityFactor = math.Round(qualityFactor*10000) / 10000
 
 	if qualityFactor > 100 {
@@ -33,7 +54,10 @@ func CalculateQualityAndEnergy(initialMoisture, finalMoisture, powerConsumption,
 		qualityFactor = 0
 	}
 
-	energyPerTon := powerConsumption / inputWeight
+	energyPerTon := powerConsumption / safeInputWeight
+	if math.IsNaN(energyPerTon) || math.IsInf(energyPerTon, 0) {
+		energyPerTon = 0
+	}
 	energyGrade := calculateEnergyGrade(energyPerTon, qualityFactor)
 
 	return CalculationResult{
